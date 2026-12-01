@@ -1,3 +1,4 @@
+const fs = require('fs');
 const axios = require('axios');
 const puppeteer = require('puppeteer');
 
@@ -23,9 +24,8 @@ async function enviarMensajeTelegram(texto) {
   }
 }
 
-// Genera el objeto de fecha para hoy o mañana en Montevideo
 function obtenerFechaUruguay(diasSumados = 0) {
-  const fecha = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Montevideo" }));
+  const fecha = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Montevideo' }));
   fecha.setDate(fecha.getDate() + diasSumados);
   return fecha;
 }
@@ -37,11 +37,19 @@ function formatearTextoFecha(fecha, esManana) {
   return `${prefijo} (${dia}/${mes})`;
 }
 
+function registrarUltimaEjecucion() {
+  const ahoraMontevideo = new Date().toLocaleString('es-UY', {
+    timeZone: 'America/Montevideo',
+    hour12: false
+  });
+  fs.writeFileSync('last-check.txt', `Última revisión OK: ${ahoraMontevideo}\n`, 'utf8');
+}
+
 async function consultarNacionalOficial(fechaObjetivo, esManana) {
   let browser;
   try {
     console.log(`Consultando web oficial para ${esManana ? 'MAÑANA' : 'HOY'}...`);
-    
+
     browser = await puppeteer.launch({
       headless: 'new',
       args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
@@ -52,15 +60,19 @@ async function consultarNacionalOficial(fechaObjetivo, esManana) {
     await page.goto(NACIONAL_CALENDARIO_URL, { waitUntil: 'networkidle2', timeout: 30000 });
 
     const diaNum = String(fechaObjetivo.getDate()).padStart(2, '0');
-    const mesesOficial = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+    const mesesOficial = [
+      'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+      'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+    ];
     const mesNombre = mesesOficial[fechaObjetivo.getMonth()];
 
     const partidoDetectado = await page.evaluate((diaNum, mesNombre) => {
       const textoPagina = document.body.innerText || '';
 
-      const tieneFecha = textoPagina.toLowerCase().includes(`${diaNum} ${mesNombre.toLowerCase()}`) || 
-                         textoPagina.includes(`${diaNum}/`);
-                             
+      const tieneFecha =
+        textoPagina.toLowerCase().includes(`${diaNum} ${mesNombre.toLowerCase()}`) ||
+        textoPagina.includes(`${diaNum}/`);
+
       const esEnElParque = textoPagina.toUpperCase().includes('GRAN PARQUE CENTRAL');
 
       if (tieneFecha && esEnElParque) {
@@ -72,7 +84,7 @@ async function consultarNacionalOficial(fechaObjetivo, esManana) {
 
         let torneoStr = 'A confirmar / Desconocido';
         const lineas = textoPagina.split('\n').map(l => l.trim()).filter(Boolean);
-        const lineaTorneo = lineas.find(l => 
+        const lineaTorneo = lineas.find(l =>
           /liga|copa|torneo|campeonato/i.test(l) && !l.toLowerCase().includes('todos los')
         );
 
@@ -87,8 +99,8 @@ async function consultarNacionalOficial(fechaObjetivo, esManana) {
     if (partidoDetectado && partidoDetectado.esLocal) {
       const fechaTexto = formatearTextoFecha(fechaObjetivo, esManana);
       const tituloHeader = esManana ? 'PARTIDO MAÑANA EN EL PARQUE' : 'PARTIDO HOY EN EL PARQUE';
-      
-      const mensaje = 
+
+      const mensaje =
         `🚨 <b>ALERTA DE TRÁFICO Y ZONA: ${tituloHeader}</b>\n\n` +
         `📅 <b>Fecha:</b> ${fechaTexto}\n` +
         `⏰ <b>Hora fijada:</b> ${partidoDetectado.hora} hs\n` +
@@ -115,13 +127,13 @@ async function ejecutar() {
   const manana = obtenerFechaUruguay(1);
 
   try {
-    // 1. Revisa si hay partido HOY
     const hayHoy = await consultarNacionalOficial(hoy, false);
 
-    // 2. Si no hay partido hoy, revisa si hay partido MAÑANA
     if (!hayHoy) {
       await consultarNacionalOficial(manana, true);
     }
+
+    registrarUltimaEjecucion();
   } catch (err) {
     await enviarMensajeTelegram(
       `⚠️ <b>ALERTA TÉCNICA - BOT NACIONAL</b>\n\n` +
