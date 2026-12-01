@@ -2,14 +2,16 @@ name: Notificación de Partido
 
 on:
   schedule:
-    # 12:14 UTC = 09:14 AM de Uruguay (UTC-3)
-    # Usar el minuto 14 esquiva la cola del minuto 0
-    - cron: '14 12 * * *'
+    - cron: '14 12 * * *' # 09:14 AM de Uruguay (UTC-3), fuera del minuto 0
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   ejecutar-script:
     runs-on: ubuntu-latest
+
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
@@ -24,3 +26,13 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: node index.js
+
+      - name: Guardar marca de actividad para evitar inactividad
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add last-check.txt
+            git commit -m "chore: actualizar marca de ejecución del bot"
+            git push
+          fi
